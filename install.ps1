@@ -7,7 +7,7 @@
   - Copies the scripts to %LOCALAPPDATA%\ClaudeProfiles\bin (nothing is written to Program Files or the registry).
   - Adds "Claude Profiles" to the Start menu (and to the desktop with -DesktopShortcut).
   - Refreshes the shortcuts of existing profiles, pinned ones included.
-  - Installs the "Account Switcher for Claude Code" VS Code extension (skip with -NoVSCode).
+  - Installs the "Profiles for Claude Code" VS Code extension (skip with -NoVSCode).
   Safe to run again: it is also the update command.
 
 .EXAMPLE
@@ -93,7 +93,7 @@ if (-not $NoVSCode) {
         Get-ChildItem $dist -Filter *.vsix | Remove-Item -Force
         Push-Location (Join-Path $repo 'vscode-extension')
         try {
-            $log = cmd /c "npx --yes @vscode/vsce@3 package --out dist\account-switcher-for-claude-code.vsix 2>&1"
+            $log = cmd /c "npx --yes @vscode/vsce@3 package --out dist\profiles-for-claude-code.vsix 2>&1"
             $buildFailed = $LASTEXITCODE -ne 0
         } finally { Pop-Location }
         if ($buildFailed) {
@@ -106,8 +106,10 @@ if (-not $NoVSCode) {
     if (-not $code) { Write-Warn 'VS Code CLI ("code") not found: install the .vsix from VS Code (Extensions > ... > Install from VSIX).' }
     elseif (-not $vsix) { Write-Warn 'No .vsix: install Node.js (scoop install nodejs-lts) and run this script again, or get the extension from the GitHub releases.' }
     else {
-        # Earlier versions shipped as "Claude Profile Switcher" (aleou.claude-profile-switcher).
-        cmd /c "`"$($code.Source)`" --uninstall-extension aleou.claude-profile-switcher >nul 2>&1"
+        # Remove the extension's earlier IDs, so VS Code does not run two switchers.
+        foreach ($old in 'aleou.claude-profile-switcher', 'aleou.account-switcher-for-claude-code') {
+            cmd /c "`"$($code.Source)`" --uninstall-extension $old >nul 2>&1"
+        }
         & $code.Source --install-extension $vsix.FullName --force | Out-Null
         Write-Ok "$($vsix.Name) installed"
     }

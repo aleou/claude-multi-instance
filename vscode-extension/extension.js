@@ -1,4 +1,4 @@
-// Account Switcher for Claude Code
+// Profiles for Claude Code
 //
 // Claude Code keeps its login, settings and history in one folder (CLAUDE_CONFIG_DIR, ~/.claude by
 // default). The Claude Code extension passes the variables listed in `claudeCode.environmentVariables`
