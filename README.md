@@ -1,82 +1,55 @@
 <p align="center">
-  <img src="src/assets/logo.png" width="96" alt="">
+  <img src="src/assets/logo.png" width="88" alt="">
 </p>
 
 <h1 align="center">claude-multi-instance</h1>
 
 <p align="center">
-  Run several Claude accounts side by side on Windows: work, personal, a client…<br>
-  Each profile gets its own <b>Claude Desktop</b> window, its own <b>colored icon</b>, and its own <b>Claude Code</b> login in VS Code.
+  <b>Several Claude accounts, signed in at the same time, on Windows.</b><br>
+  One profile per account, each with its own Claude Desktop window, colored icon and Claude Code login.
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/manager.png" width="560" alt="Claude Profiles manager">
+  <a href="https://github.com/aleou/claude-multi-instance/actions/workflows/ci.yml"><img src="https://github.com/aleou/claude-multi-instance/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4" alt="Windows 10 | 11">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license"></a>
 </p>
 
----
+<p align="center">
+  <img src="docs/screenshots/manager.png" width="520" alt="The Claude Profiles manager">
+</p>
 
 ## Why
 
-Claude only lets you switch accounts in the app when they share the same email address.
-If your work account (company email) and your personal account (personal email) are separate,
-you have to sign out and in again, or juggle browser profiles.
-
-claude-multi-instance runs **one Claude Desktop installation with several isolated data folders**, so both accounts stay signed in at the same time.
+Claude Desktop only switches between accounts that share an email address.
+If your work and personal accounts use different emails, you sign out and back in all day.
+claude-multi-instance gives each account its own profile, so they all stay signed in.
 
 ## Features
 
-- **Claude Profiles manager**: a small Windows app to create, launch, recolor and delete profiles.
-- **Isolated profiles**: each one has its own sign-in, chats, MCP servers (`claude_desktop_config.json`) and Claude Code settings.
-- **Colored icons**: the Claude icon is tinted with the profile color, on the shortcut *and* on the running window in the taskbar.
-- **Claude Profile Switcher for VS Code**: a status bar item that switches the Claude Code extension (and the `claude` CLI in the terminal) to another account in one click.
-- **Survives updates**: profiles live outside the install folder, so `scoop update claude` updates every profile at once.
-- **No credentials handled**: logins are written by Claude itself into each profile folder. Nothing is copied, uploaded or stored by this project.
+- **One profile per account**: separate sign-in, chats, MCP servers and Claude Code settings.
+- **Side by side**: open as many profiles as you like at once.
+- **Colored icons**: each profile has its own tinted icon, on the shortcut and in the taskbar.
+- **VS Code switcher**: switch the Claude Code panel and the `claude` CLI to another account in one click.
+- **Survives updates**: profiles live outside the install folder, so updating Claude updates them all.
+- **No credentials handled**: Claude writes the logins itself. Nothing is copied, stored or sent.
 
-## How it works
+## Quick start
 
-Claude Desktop is an Electron app, and Electron accepts `--user-data-dir`. Claude Code reads its config from `CLAUDE_CONFIG_DIR`.
-A profile is just a folder for each:
-
-```
-%LOCALAPPDATA%\ClaudeProfiles\
-├── profiles.json        list of profiles (name + color)
-├── bin\                 installed scripts
-└── Work\
-    ├── desktop\         Claude Desktop data   → claude.exe --user-data-dir="...\Work\desktop"
-    ├── code\            Claude Code data      → CLAUDE_CONFIG_DIR="...\Work\code"
-    └── icon.ico         tinted icon
-```
-
-The launcher also gives the window its own [AppUserModelID](https://learn.microsoft.com/windows/win32/shell/appids),
-which is how Windows decides which icon and taskbar button a window belongs to.
-
-The **Default** profile is Claude as installed (`%APPDATA%\Claude` and `~\.claude`): your existing setup keeps working unchanged.
-
-## Requirements
-
-- Windows 10 or 11, Windows PowerShell 5.1 (built in)
-- Claude Desktop installed with [Scoop](https://scoop.sh) (recommended) or the official installer
-- Optional: VS Code with the [Claude Code extension](https://marketplace.visualstudio.com/items?itemName=anthropic.claude-code), and Node.js to build the extension from source
-
-> The Microsoft Store (MSIX) version of Claude does not accept command-line arguments and is not supported.
-
-## Install
-
-### 1. Install Claude Desktop with Scoop
+**1. Install Claude Desktop with [Scoop](https://scoop.sh)**
 
 ```powershell
-# Scoop itself, if you don't have it yet
-Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
-Invoke-RestMethod -Uri https://get.scoop.sh | Invoke-Expression
-
-# Claude Desktop
+Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser   # once
+Invoke-RestMethod -Uri https://get.scoop.sh | Invoke-Expression           # if you don't have Scoop
 scoop bucket add extras
 scoop install extras/claude
 ```
 
-Already installed with the official installer? That works too, nothing to change.
+> [!IMPORTANT]
+> The **MSIX** build of Claude Desktop (Microsoft Store, and possibly the claude.ai download) cannot run profiles.
+> Already have Claude installed? Run `Get-AppxPackage *Claude*`: if it lists a package, see [Replacing the MSIX build](#replacing-the-msix-build).
 
-### 2. Install claude-multi-instance
+**2. Install claude-multi-instance**
 
 ```powershell
 git clone https://github.com/aleou/claude-multi-instance.git
@@ -84,41 +57,23 @@ cd claude-multi-instance
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-Options: `-DesktopShortcut` adds the manager to the desktop, `-NoVSCode` skips the VS Code extension.
-
-Run `install.ps1` again after a `git pull` to update.
+**3. Open Claude Profiles** from the Start menu, then create your first profile.
 
 ## Usage
 
-### Create a profile
+**Create a profile**: type a name, pick a color, click **Create profile**.
+A `Claude <name>` shortcut appears on the desktop and in the Start menu. Pin it to the taskbar.
 
-1. Open **Claude Profiles** from the Start menu.
-2. Type a name (`Work`), pick a color, click **Create profile**.
-   A `Claude Work` shortcut with the tinted icon appears on the desktop and in the Start menu.
-3. Pin it: right-click the desktop shortcut → *Show more options* → *Pin to taskbar*.
+**Sign in, the first time only**: close every Claude window (tray icon included), launch the new profile and sign in.
+After that, open profiles in any order. Sign-in comes back through a `claude://` link, which Windows sends to the window already running.
 
-### Sign in (first time only)
+**Switch accounts in VS Code**: click **Claude: Default** in the status bar and pick a profile.
+The window reloads on that account. The first time, run `/login` in Claude Code. New terminals follow, so `claude` uses the same account.
 
-1. **Close every Claude window** (check the tray icon too).
-2. Launch the new profile and sign in with the account you want.
-3. Done: from now on, open as many profiles as you like at the same time.
+<details>
+<summary><b>Command line</b></summary>
 
-> Why close the others? Sign-in comes back to the app through the `claude://` link, and Windows sends it to the instance that is already running.
-> If it still goes to the wrong window, use the "sign in with email link" option.
-
-### Switch accounts in VS Code
-
-Click **Claude: Default** in the status bar and pick a profile. The window reloads and the Claude Code panel uses the other account.
-The first time, run `/login` in Claude Code.
-
-<!-- screenshot: docs/screenshots/vscode-switch.png -->
-
-New integrated terminals follow too, so `claude` in the terminal uses the same account.
-A profile is one account everywhere: Claude Desktop `Work`, the VS Code panel and the terminal share `Work\code`.
-
-### Command line
-
-The manager is optional. Everything is in a PowerShell module:
+Everything the manager does is available from PowerShell:
 
 ```powershell
 Import-Module "$env:LOCALAPPDATA\ClaudeProfiles\bin\ClaudeProfiles.psm1"
@@ -127,69 +82,84 @@ New-CPProfile -Name Work -Color '#3B8DE0' -CreateShortcuts
 Start-CPProfile -Name Work
 Set-CPProfileColor -Name Work -Color '#2FA36B'
 Get-CPProfiles -IncludeDefault
-Remove-CPProfile -Name Work            # add -DeleteData to delete sign-ins and chats
+Remove-CPProfile -Name Work    # -DeleteData also deletes sign-ins and chats
+```
+</details>
+
+## Update and uninstall
+
+| | |
+|---|---|
+| Update Claude | `scoop update claude`, with every Claude window closed. Profiles are kept. |
+| Update this project | `git pull`, then run `install.ps1` again. |
+| Uninstall | Switch VS Code back to **Default**, then run `uninstall.ps1`. Add `-RemoveData` to also delete the profiles. |
+
+## How it works
+
+Claude Desktop is an Electron app, so it accepts `--user-data-dir`. Claude Code reads its config from `CLAUDE_CONFIG_DIR`.
+A profile is one folder for each:
+
+```
+%LOCALAPPDATA%\ClaudeProfiles\
+├── profiles.json     profile names and colors
+└── Work\
+    ├── desktop\      claude.exe --user-data-dir="...\Work\desktop"
+    ├── code\         CLAUDE_CONFIG_DIR="...\Work\code"
+    └── icon.ico
 ```
 
-## Updating Claude
+Each window also gets its own [AppUserModelID](https://learn.microsoft.com/windows/win32/shell/appids), which is how Windows picks its taskbar icon.
+The **Default** profile is your regular install (`%APPDATA%\Claude` and `~\.claude`), left unchanged.
+
+These are standard Electron and Claude Code options, not an official multi-account feature, so a future Claude release could break them.
+The Default profile would keep working.
+
+## Replacing the MSIX build
+
+The MSIX build ignores `--user-data-dir`, so it cannot run profiles. Replace it with the Scoop build. Your chats are kept, since they live in your account.
 
 ```powershell
-scoop update claude
+# 1. Optional: back up your MCP servers config
+Copy-Item "$env:LOCALAPPDATA\Packages\Claude_*\LocalCache\Roaming\Claude\claude_desktop_config.json" $HOME
+
+# 2. Close Claude (tray icon included), then swap the builds
+Get-AppxPackage *Claude* | Remove-AppxPackage
+scoop install extras/claude
+
+# 3. Start Claude once, close it, then restore the config
+Copy-Item "$HOME\claude_desktop_config.json" "$env:APPDATA\Claude\"
 ```
 
-Close every Claude window first. Profiles, sign-ins and icons are kept, since they live outside the Scoop folder,
-and shortcuts point to Scoop's `current` folder.
-
-## Uninstall
-
-In VS Code, switch back to **Default** first. Then:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\uninstall.ps1             # keeps your profiles
-powershell -ExecutionPolicy Bypass -File .\uninstall.ps1 -RemoveData # deletes them too
-```
+Cowork needs the MSIX build, so it is not available with this project.
 
 ## Troubleshooting
 
+<details>
+<summary>Show common problems</summary>
+
 | Problem | Fix |
 |---|---|
-| Sign-in lands in the wrong window | Close all Claude windows, open only the profile you are signing in to. |
-| The taskbar icon is the regular orange one for a few seconds | Normal: the launcher tags the window once it appears. |
-| The taskbar still shows the orange icon | Unpin and re-pin the profile shortcut, then relaunch from it. Profiles must be launched from their shortcut or the manager. |
-| The icon in the notification area (tray) is the regular one | Known limitation: Claude draws it itself, and Windows does not let another program change it. |
-| A pinned shortcut stopped working after an update | It pointed to a versioned folder. Re-run `install.ps1`, or pin the shortcut made by the manager. |
-| "Claude Desktop not found" | Set `"claudeExe": "C:\\path\\to\\claude.exe"` in `profiles.json`. |
-| Claude Code in an external terminal uses the wrong account | Set `CLAUDE_CONFIG_DIR` to the profile's `code` folder in that terminal. |
+| Sign-in lands in the wrong window | Close all Claude windows and open only the profile you are signing in to. Or use the "sign in with email link" option. |
+| "MSIX Claude Desktop is not supported" | See [Replacing the MSIX build](#replacing-the-msix-build). |
+| "Claude Desktop not found" | Install it with Scoop, or set `"claudeExe": "C:\\path\\to\\claude.exe"` in `profiles.json`. |
+| The taskbar shows the orange icon | Unpin and re-pin the profile shortcut, then launch from it. Profiles must start from their shortcut or the manager. |
+| The tray icon is the regular one | Known limitation: Claude draws it, and Windows does not let other programs change it. |
+| A pinned shortcut broke after an update | Run `install.ps1` again, or pin the shortcut created by the manager. |
+| The VS Code extension is missing | `install.ps1` needs Node.js (`scoop install nodejs-lts`) and the `code` command, and prints the error if the build fails. You can also install the `.vsix` from the [releases](https://github.com/aleou/claude-multi-instance/releases). |
+| `claude` in an external terminal uses the wrong account | Set `CLAUDE_CONFIG_DIR` to the profile's `code` folder in that terminal. |
+</details>
 
 ## Security
 
-- Each profile folder contains sign-in tokens, like `%APPDATA%\Claude` and `~\.claude` do. Don't share or commit them.
-- This project never reads, copies or sends credentials. It only chooses *which folder* Claude uses.
-- Everything is installed per user, in `%LOCALAPPDATA%\ClaudeProfiles`. No admin rights, no registry changes.
-
-## Caveats
-
-This relies on standard Electron and Claude Code behavior (`--user-data-dir`, `CLAUDE_CONFIG_DIR`), not on an official multi-account feature.
-A future Claude release could change it. If that happens, the Default profile keeps working as usual.
+- Profile folders hold sign-in tokens, like `%APPDATA%\Claude` and `~\.claude`. Don't share or commit them.
+- This project never reads, copies or sends credentials: it only tells Claude which folder to use.
+- Everything installs per user in `%LOCALAPPDATA%\ClaudeProfiles`. No admin rights, no registry changes.
 
 ## Contributing
 
-Issues and pull requests are welcome. Project layout:
-
-```
-src/
-  ClaudeProfiles.psm1         core module (profiles, detection, shortcuts)
-  ClaudeProfiles.Native.cs    taskbar identity + icon generation (compiled at runtime)
-  Start-ClaudeProfile.ps1     launcher used by the shortcuts
-  ClaudeProfilesManager.ps1   the WPF manager (-Demo -Screenshot file.png renders the README screenshot)
-vscode-extension/             Claude Profile Switcher (plain JavaScript, no dependencies)
-install.ps1 / uninstall.ps1
-```
-
-Build the extension: `cd vscode-extension; npx @vscode/vsce package --out dist/claude-profile-switcher.vsix`.
+Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for the project layout and how to build and release.
 
 ## License
 
-[MIT](LICENSE)
-
-Not affiliated with or endorsed by Anthropic. "Claude" is a trademark of Anthropic, PBC.
-The tinted icons are generated locally from your own Claude installation; no Anthropic artwork is distributed with this project.
+[MIT](LICENSE). Not affiliated with or endorsed by Anthropic. "Claude" is a trademark of Anthropic, PBC.
+Tinted icons are generated locally from your own Claude installation. No Anthropic artwork ships with this project.

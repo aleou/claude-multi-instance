@@ -1,0 +1,53 @@
+name: Release
+
+# Push a tag that matches vscode-extension/package.json, e.g.:
+#   git tag v0.1.0 && git push origin v0.1.0
+# Publishing to the stores is skipped until the VSCE_PAT / OVSX_PAT secrets exist.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: vscode-extension
+    env:
+      VSCE_PAT: ${{ secrets.VSCE_PAT }}
+      OVSX_PAT: ${{ secrets.OVSX_PAT }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Check the tag matches package.json
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $version"
+            exit 1
+          fi
+
+      - name: Package
+        run: |
+          mkdir -p dist
+          npx --yes @vscode/vsce@3 package --out dist/claude-profile-switcher.vsix
+
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/claude-profile-switcher.vsix --title "$GITHUB_REF_NAME" --generate-notes
+
+      - name: Publish to the VS Code Marketplace
+        if: env.VSCE_PAT != ''
+        run: npx --yes @vscode/vsce@3 publish --packagePath dist/claude-profile-switcher.vsix
+
+      - name: Publish to Open VSX (VSCodium, Cursor, Windsurf...)
+        if: env.OVSX_PAT != ''
+        run: npx --yes ovsx publish dist/claude-profile-switcher.vsix --pat "$OVSX_PAT"

@@ -1,0 +1,48 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Never paste the content of a profile folder or of `.credentials.json`: they hold sign-in tokens.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, what happened instead. Paste error messages as text.
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How is Claude Desktop installed?
+      description: 'The manager shows it at the top. To check: `Get-AppxPackage *Claude*` lists a package for the MSIX version.'
+      options:
+        - Scoop
+        - Legacy installer (%LOCALAPPDATA%\AnthropicClaude)
+        - MSIX / Microsoft Store
+        - Custom path (claudeExe)
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: claude-version
+    attributes:
+      label: Claude Desktop version
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part?
+      multiple: true
+      options:
+        - Claude Profiles manager
+        - Profile shortcuts / launcher
+        - Taskbar icons
+        - VS Code extension
+        - install.ps1 / uninstall.ps1
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: Windows 11 24H2

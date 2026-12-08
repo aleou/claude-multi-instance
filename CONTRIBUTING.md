@@ -1,0 +1,49 @@
+# Contributing
+
+Thanks for helping. Bug reports, fixes and ideas are all welcome.
+For a bug, please use the issue template: it asks how Claude Desktop is installed, which explains most problems.
+
+## Project layout
+
+```
+src/
+  ClaudeProfiles.psm1         core module: profiles, Claude detection, shortcuts
+  ClaudeProfiles.Native.cs    taskbar identity and icon generation, compiled at runtime
+  Start-ClaudeProfile.ps1     launcher used by the profile shortcuts
+  ClaudeProfilesManager.ps1   the WPF manager
+  assets/
+vscode-extension/             the VS Code switcher, plain JavaScript, no dependencies
+install.ps1 / uninstall.ps1
+Launch.cmd                    runs the manager from src\ without installing
+```
+
+Everything targets Windows PowerShell 5.1, which ships with Windows. Don't use PowerShell 7-only syntax.
+
+## Try a change
+
+- **Manager**: double-click `Launch.cmd`. It runs straight from `src\`.
+  Profile shortcuts created this way point to the repository, so run `install.ps1` when you are done.
+- **README screenshot**: `src\ClaudeProfilesManager.ps1 -Demo -Screenshot docs\screenshots\manager.png` renders it with sample profiles.
+- **Extension**:
+
+  ```powershell
+  cd vscode-extension
+  mkdir dist -Force
+  npx @vscode/vsce package --out dist\claude-profile-switcher.vsix
+  code --install-extension dist\claude-profile-switcher.vsix --force
+  ```
+
+  Then reload VS Code (*Developer: Reload Window*).
+
+## Pull requests
+
+CI packages the extension and checks every PowerShell script (parse, PSScriptAnalyzer errors, native code compile).
+Please describe what you tested, and how Claude Desktop is installed on the machine you tested on.
+
+## Releasing the extension
+
+1. Bump `version` in `vscode-extension/package.json` and add a line to `vscode-extension/CHANGELOG.md`.
+2. Merge, then push a matching tag: `git tag v0.2.0; git push origin v0.2.0`.
+
+The release workflow attaches the `.vsix` to a GitHub release.
+It also publishes to the VS Code Marketplace and Open VSX when the `VSCE_PAT` and `OVSX_PAT` repository secrets are set.
