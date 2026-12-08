@@ -23,7 +23,9 @@ jobs:
       - name: Syntax check
         run: node --check extension.js
       - name: Package
-        run: npx --yes @vscode/vsce@3 package --out dist/claude-profile-switcher.vsix
+        run: |
+          mkdir -p dist
+          npx --yes @vscode/vsce@3 package --out dist/claude-profile-switcher.vsix
       - uses: actions/upload-artifact@v4
         with:
           name: claude-profile-switcher-vsix

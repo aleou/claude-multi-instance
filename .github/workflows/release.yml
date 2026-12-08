@@ -35,7 +35,9 @@ jobs:
           fi
 
       - name: Package
-        run: npx --yes @vscode/vsce@3 package --out dist/claude-profile-switcher.vsix
+        run: |
+          mkdir -p dist
+          npx --yes @vscode/vsce@3 package --out dist/claude-profile-switcher.vsix
 
       - name: GitHub release
         env:
