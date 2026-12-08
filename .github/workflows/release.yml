@@ -72,22 +72,24 @@ jobs:
         working-directory: vscode-extension
         run: |
           mkdir -p dist
-          npx --yes @vscode/vsce@3 package --out dist/account-switcher-for-claude-code.vsix
+          npx --yes @vscode/vsce@3 package --out dist/profiles-for-claude-code.vsix
 
+      - name: Publish to the VS Code Marketplace
+        if: env.VSCE_PAT != ''
+        working-directory: vscode-extension
+        run: npx --yes @vscode/vsce@3 publish --packagePath dist/profiles-for-claude-code.vsix
+
+      # Tag only once the Marketplace accepted the version, so a failed publish can simply be retried.
       - name: GitHub release and tag
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          gh release create "v$VERSION" vscode-extension/dist/account-switcher-for-claude-code.vsix \
+          gh release create "v$VERSION" vscode-extension/dist/profiles-for-claude-code.vsix \
             --target "$GITHUB_SHA" --title "v$VERSION" --generate-notes
-
-      - name: Publish to the VS Code Marketplace
-        if: env.VSCE_PAT != ''
-        working-directory: vscode-extension
-        run: npx --yes @vscode/vsce@3 publish --packagePath dist/account-switcher-for-claude-code.vsix
 
       - name: Publish to Open VSX (VSCodium, Cursor, Windsurf...)
         if: env.OVSX_PAT != ''
+        continue-on-error: true   # the Marketplace release is already out
         working-directory: vscode-extension
-        run: npx --yes ovsx publish dist/account-switcher-for-claude-code.vsix --pat "$OVSX_PAT"
+        run: npx --yes ovsx publish dist/profiles-for-claude-code.vsix --pat "$OVSX_PAT"
