@@ -88,7 +88,7 @@ If it is the MSIX version, replace it with the Scoop one:
 
 ```powershell
 # Optional: keep your MCP servers config
-Copy-Item "$env:LOCALAPPDATA\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Roaming\Claude\claude_desktop_config.json" "$HOME\claude_desktop_config.json"
+Copy-Item "$env:LOCALAPPDATA\Packages\Claude_*\LocalCache\Roaming\Claude\claude_desktop_config.json" "$HOME\claude_desktop_config.json"
 
 Get-AppxPackage *Claude* | Remove-AppxPackage   # close Claude first, tray icon included
 scoop install extras/claude
