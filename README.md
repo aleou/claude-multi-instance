@@ -55,10 +55,13 @@ The **Default** profile is Claude as installed (`%APPDATA%\Claude` and `~\.claud
 ## Requirements
 
 - Windows 10 or 11, Windows PowerShell 5.1 (built in)
-- Claude Desktop installed with [Scoop](https://scoop.sh) (recommended) or the official installer
+- Claude Desktop installed with [Scoop](https://scoop.sh) (recommended), or with the legacy per-user installer
 - Optional: VS Code with the [Claude Code extension](https://marketplace.visualstudio.com/items?itemName=anthropic.claude-code), and Node.js to build the extension from source
 
-> The Microsoft Store (MSIX) version of Claude does not accept command-line arguments and is not supported.
+> [!IMPORTANT]
+> **The MSIX version of Claude Desktop is not supported**: it does not accept the `--user-data-dir` argument that profiles rely on.
+> The download on claude.ai and the Microsoft Store may install the MSIX version, so check before you start (next section).
+> Cowork requires the MSIX version, so Cowork is not available in profiles.
 
 ## Install
 
@@ -74,7 +77,27 @@ scoop bucket add extras
 scoop install extras/claude
 ```
 
-Already installed with the official installer? That works too, nothing to change.
+Already have Claude Desktop? Check which version it is:
+
+```powershell
+Test-Path "$env:LOCALAPPDATA\AnthropicClaude\claude.exe"   # True: legacy installer, works as is
+Get-AppxPackage *Claude*                                    # lists a package: MSIX, not supported
+```
+
+If it is the MSIX version, replace it with the Scoop one:
+
+```powershell
+# Optional: keep your MCP servers config
+Copy-Item "$env:LOCALAPPDATA\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Roaming\Claude\claude_desktop_config.json" "$HOME\claude_desktop_config.json"
+
+Get-AppxPackage *Claude* | Remove-AppxPackage   # close Claude first, tray icon included
+scoop install extras/claude
+
+# Put the config back (start Claude once before, then close it)
+Copy-Item "$HOME\claude_desktop_config.json" "$env:APPDATA\Claude\"
+```
+
+Your chats are stored in your account, so nothing is lost.
 
 ### 2. Install claude-multi-instance
 
@@ -157,7 +180,9 @@ powershell -ExecutionPolicy Bypass -File .\uninstall.ps1 -RemoveData # deletes t
 | The taskbar still shows the orange icon | Unpin and re-pin the profile shortcut, then relaunch from it. Profiles must be launched from their shortcut or the manager. |
 | The icon in the notification area (tray) is the regular one | Known limitation: Claude draws it itself, and Windows does not let another program change it. |
 | A pinned shortcut stopped working after an update | It pointed to a versioned folder. Re-run `install.ps1`, or pin the shortcut made by the manager. |
-| "Claude Desktop not found" | Set `"claudeExe": "C:\\path\\to\\claude.exe"` in `profiles.json`. |
+| "MSIX Claude Desktop is not supported" | Replace it with the Scoop version, see [Install](#1-install-claude-desktop-with-scoop). |
+| "Claude Desktop not found" | Install it with Scoop, or set `"claudeExe": "C:\\path\\to\\claude.exe"` in `profiles.json`. |
+| The VS Code extension is not installed | `install.ps1` needs Node.js (`scoop install nodejs-lts`) and the `code` command, and prints the build error if packaging fails. Or install the `.vsix` from the [releases](https://github.com/aleou/claude-multi-instance/releases). |
 | Claude Code in an external terminal uses the wrong account | Set `CLAUDE_CONFIG_DIR` to the profile's `code` folder in that terminal. |
 
 ## Security
@@ -185,7 +210,20 @@ vscode-extension/             Claude Profile Switcher (plain JavaScript, no depe
 install.ps1 / uninstall.ps1
 ```
 
-Build the extension: `cd vscode-extension; npx @vscode/vsce package --out dist/claude-profile-switcher.vsix`.
+Try your changes without installing: double-click `Launch.cmd` (runs the manager straight from `src\`).
+
+Build the extension:
+
+```powershell
+cd vscode-extension
+mkdir dist -Force
+npx @vscode/vsce package --out dist\claude-profile-switcher.vsix
+code --install-extension dist\claude-profile-switcher.vsix --force
+```
+
+CI builds the extension and checks the PowerShell scripts on every pull request.
+To release, bump `version` in `vscode-extension/package.json`, add a line to its `CHANGELOG.md`, then push a matching tag (`git tag v0.2.0; git push origin v0.2.0`).
+The release workflow attaches the `.vsix` to a GitHub release, and publishes it to the VS Code Marketplace and Open VSX when the `VSCE_PAT` / `OVSX_PAT` secrets are set.
 
 ## License
 

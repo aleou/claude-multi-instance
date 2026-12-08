@@ -94,6 +94,26 @@ function Find-ClaudeDesktop {
     return $null
 }
 
+function Get-CPMsixClaude {
+    <# Returns the MSIX (packaged) Claude Desktop if installed, else $null. That build cannot be used for profiles. #>
+    try {
+        Get-AppxPackage -Name 'Claude' -ErrorAction Stop |
+            Where-Object { $_.Publisher -like '*Anthropic*' } | Select-Object -First 1
+    } catch { $null }
+}
+
+function Get-CPClaudeMissingMessage {
+    <# Explains why Claude Desktop was not found, and what to do. #>
+    $fix = 'Install it with Scoop: scoop bucket add extras; scoop install extras/claude' +
+           ' (or set "claudeExe" in profiles.json).'
+    $msix = Get-CPMsixClaude
+    if ($msix) {
+        return "Claude Desktop is installed as an MSIX package ($($msix.Version)), which does not accept the " +
+               "--user-data-dir argument profiles need. Uninstall it (Get-AppxPackage *Claude* | Remove-AppxPackage), then $fix"
+    }
+    return "Claude Desktop was not found. $fix"
+}
+
 function Get-CPBaseIconPng {
     $claude = Find-ClaudeDesktop
     if (-not $claude) { return $null }
