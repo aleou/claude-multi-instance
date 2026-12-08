@@ -25,10 +25,10 @@ jobs:
       - name: Package
         run: |
           mkdir -p dist
-          npx --yes @vscode/vsce@3 package --out dist/claude-profile-switcher.vsix
+          npx --yes @vscode/vsce@3 package --out dist/account-switcher-for-claude-code.vsix
       - uses: actions/upload-artifact@v4
         with:
-          name: claude-profile-switcher-vsix
+          name: account-switcher-for-claude-code-vsix
           path: vscode-extension/dist/*.vsix
 
   powershell:

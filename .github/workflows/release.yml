@@ -1,53 +1,93 @@
 name: Release
 
-# Push a tag that matches vscode-extension/package.json, e.g.:
-#   git tag v0.1.0 && git push origin v0.1.0
-# Publishing to the stores is skipped until the VSCE_PAT / OVSX_PAT secrets exist.
+# Runs on every push to main that changes the extension. Nothing to tag by hand.
+# Version: the next patch after the latest v* tag (0.1.0 -> 0.1.1).
+# For a minor or major release, raise "version" in vscode-extension/package.json:
+# a version higher than the latest tag is used as is.
+# Publishing is skipped while the VSCE_PAT / OVSX_PAT secrets are missing.
 
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+    paths: ['vscode-extension/**']
+  workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: vscode-extension
     env:
       VSCE_PAT: ${{ secrets.VSCE_PAT }}
       OVSX_PAT: ${{ secrets.OVSX_PAT }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 20
 
-      - name: Check the tag matches package.json
+      - name: Pick the version
+        id: version
         run: |
-          version=$(node -p "require('./package.json').version")
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $version"
-            exit 1
+          manifest=$(node -p "require('./vscode-extension/package.json').version")
+          last_tag=$(git tag --list 'v*' --sort=-v:refname | head -n1)
+          if [ -z "$last_tag" ]; then
+            version=$manifest
+          else
+            last=${last_tag#v}
+            highest=$(printf '%s\n%s\n' "$last" "$manifest" | sort -V | tail -n1)
+            if [ "$manifest" != "$last" ] && [ "$highest" = "$manifest" ]; then
+              version=$manifest
+            else
+              IFS=. read -r major minor patch <<< "$last"
+              version="$major.$minor.$((patch + 1))"
+            fi
+          fi
+          echo "Last tag: ${last_tag:-none}, releasing v$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "last_tag=$last_tag" >> "$GITHUB_OUTPUT"
+
+      - name: Set the version and changelog
+        working-directory: vscode-extension
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          LAST_TAG: ${{ steps.version.outputs.last_tag }}
+        run: |
+          npm version "$VERSION" --no-git-tag-version --allow-same-version
+          if [ -n "$LAST_TAG" ]; then
+            notes=$(git log --no-merges --format='- %s' "$LAST_TAG"..HEAD -- .)
+            [ -z "$notes" ] && notes='- Maintenance release.'
+            { echo '# Changelog'; echo; echo "## $VERSION"; echo; echo "$notes"; tail -n +2 CHANGELOG.md; } > CHANGELOG.tmp
+            mv CHANGELOG.tmp CHANGELOG.md
           fi
 
       - name: Package
+        working-directory: vscode-extension
         run: |
           mkdir -p dist
-          npx --yes @vscode/vsce@3 package --out dist/claude-profile-switcher.vsix
+          npx --yes @vscode/vsce@3 package --out dist/account-switcher-for-claude-code.vsix
 
-      - name: GitHub release
+      - name: GitHub release and tag
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/claude-profile-switcher.vsix --title "$GITHUB_REF_NAME" --generate-notes
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          gh release create "v$VERSION" vscode-extension/dist/account-switcher-for-claude-code.vsix \
+            --target "$GITHUB_SHA" --title "v$VERSION" --generate-notes
 
       - name: Publish to the VS Code Marketplace
         if: env.VSCE_PAT != ''
-        run: npx --yes @vscode/vsce@3 publish --packagePath dist/claude-profile-switcher.vsix
+        working-directory: vscode-extension
+        run: npx --yes @vscode/vsce@3 publish --packagePath dist/account-switcher-for-claude-code.vsix
 
       - name: Publish to Open VSX (VSCodium, Cursor, Windsurf...)
         if: env.OVSX_PAT != ''
-        run: npx --yes ovsx publish dist/claude-profile-switcher.vsix --pat "$OVSX_PAT"
+        working-directory: vscode-extension
+        run: npx --yes ovsx publish dist/account-switcher-for-claude-code.vsix --pat "$OVSX_PAT"

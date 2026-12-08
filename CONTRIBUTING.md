@@ -29,8 +29,8 @@ Everything targets Windows PowerShell 5.1, which ships with Windows. Don't use P
   ```powershell
   cd vscode-extension
   mkdir dist -Force
-  npx @vscode/vsce package --out dist\claude-profile-switcher.vsix
-  code --install-extension dist\claude-profile-switcher.vsix --force
+  npx @vscode/vsce package --out dist\account-switcher-for-claude-code.vsix
+  code --install-extension dist\account-switcher-for-claude-code.vsix --force
   ```
 
   Then reload VS Code (*Developer: Reload Window*).
@@ -42,8 +42,12 @@ Please describe what you tested, and how Claude Desktop is installed on the mach
 
 ## Releasing the extension
 
-1. Bump `version` in `vscode-extension/package.json` and add a line to `vscode-extension/CHANGELOG.md`.
-2. Merge, then push a matching tag: `git tag v0.2.0; git push origin v0.2.0`.
+Releases are automatic. Every push to `main` that changes `vscode-extension/`:
 
-The release workflow attaches the `.vsix` to a GitHub release.
-It also publishes to the VS Code Marketplace and Open VSX when the `VSCE_PAT` and `OVSX_PAT` repository secrets are set.
+1. picks the next version: the patch after the latest `v*` tag (`v0.1.3` -> `v0.1.4`);
+2. adds the commit messages since that tag to the changelog;
+3. creates the tag and a GitHub release with the `.vsix`;
+4. publishes to the VS Code Marketplace and Open VSX, when the `VSCE_PAT` / `OVSX_PAT` repository secrets are set.
+
+For a minor or major release, raise `version` in `vscode-extension/package.json` (for example to `0.2.0`) in your pull request.
+A version higher than the latest tag is used as is. Write clear commit messages: they become the release notes.
