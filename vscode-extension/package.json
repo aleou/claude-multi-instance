@@ -1,6 +1,6 @@
 {
-  "name": "claude-profile-switcher",
-  "displayName": "Claude Profile Switcher",
+  "name": "account-switcher-for-claude-code",
+  "displayName": "Account Switcher for Claude Code",
   "description": "Switch the Claude Code extension between several accounts (work, personal...) in one click.",
   "version": "0.1.0",
   "publisher": "aleou",
@@ -25,7 +25,9 @@
     "claude code",
     "account",
     "profile",
-    "switch"
+    "switch",
+    "multiple accounts",
+    "account switcher"
   ],
   "extensionKind": [
     "ui",

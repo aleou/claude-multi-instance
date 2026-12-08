@@ -29,8 +29,8 @@ Everything targets Windows PowerShell 5.1, which ships with Windows. Don't use P
   ```powershell
   cd vscode-extension
   mkdir dist -Force
-  npx @vscode/vsce package --out dist\claude-profile-switcher.vsix
-  code --install-extension dist\claude-profile-switcher.vsix --force
+  npx @vscode/vsce package --out dist\account-switcher-for-claude-code.vsix
+  code --install-extension dist\account-switcher-for-claude-code.vsix --force
   ```
 
   Then reload VS Code (*Developer: Reload Window*).

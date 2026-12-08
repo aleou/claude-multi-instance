@@ -37,17 +37,17 @@ jobs:
       - name: Package
         run: |
           mkdir -p dist
-          npx --yes @vscode/vsce@3 package --out dist/claude-profile-switcher.vsix
+          npx --yes @vscode/vsce@3 package --out dist/account-switcher-for-claude-code.vsix
 
       - name: GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/claude-profile-switcher.vsix --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" dist/account-switcher-for-claude-code.vsix --title "$GITHUB_REF_NAME" --generate-notes
 
       - name: Publish to the VS Code Marketplace
         if: env.VSCE_PAT != ''
-        run: npx --yes @vscode/vsce@3 publish --packagePath dist/claude-profile-switcher.vsix
+        run: npx --yes @vscode/vsce@3 publish --packagePath dist/account-switcher-for-claude-code.vsix
 
       - name: Publish to Open VSX (VSCodium, Cursor, Windsurf...)
         if: env.OVSX_PAT != ''
-        run: npx --yes ovsx publish dist/claude-profile-switcher.vsix --pat "$OVSX_PAT"
+        run: npx --yes ovsx publish dist/account-switcher-for-claude-code.vsix --pat "$OVSX_PAT"
