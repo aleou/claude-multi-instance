@@ -310,9 +310,12 @@ function Update-Install {
     if ($claude) {
         $ui.InstallDot.Fill = ConvertTo-Brush '#2FA36B'
         $ui.InstallText.Text = "Claude Desktop $($claude.Version) · $($claude.Source)"
+        $ui.InstallText.ToolTip = $claude.Exe
     } else {
         $ui.InstallDot.Fill = ConvertTo-Brush '#DC4C3E'
-        $ui.InstallText.Text = 'Claude Desktop not found'
+        $msix = if ($Demo) { $null } else { Get-CPMsixClaude }
+        $ui.InstallText.Text = if ($msix) { 'MSIX Claude Desktop is not supported · install it with Scoop' } else { 'Claude Desktop not found · install it with Scoop' }
+        $ui.InstallText.ToolTip = Get-CPClaudeMissingMessage
     }
     $ui.CreateButton.IsEnabled = [bool]$claude
 }

@@ -26,7 +26,7 @@ function Show-LaunchError([string]$Message) {
 
 try {
     $claude = Find-ClaudeDesktop
-    if (-not $claude) { throw 'Claude Desktop was not found. Install it (scoop install extras/claude) or set "claudeExe" in profiles.json.' }
+    if (-not $claude) { throw (Get-CPClaudeMissingMessage) }
     $p = Get-CPProfile -Name $Profile
 } catch {
     Show-LaunchError $_.Exception.Message

@@ -47,7 +47,7 @@ Import-CPNative
 Write-Step 'Looking for Claude Desktop'
 $claude = Find-ClaudeDesktop
 if ($claude) { Write-Ok "Claude Desktop $($claude.Version) ($($claude.Source)): $($claude.Exe)" }
-else { Write-Warn 'Not found. Install it first: scoop bucket add extras; scoop install extras/claude' }
+else { Write-Warn (Get-CPClaudeMissingMessage) }
 
 # ----------------------------------------------------------------------------- manager shortcut
 Write-Step 'Creating the "Claude Profiles" shortcut'
@@ -85,19 +85,26 @@ if ($profiles.Count) {
 if (-not $NoVSCode) {
     Write-Step 'Installing the VS Code extension'
     $code = Get-Command code, code-insiders -ErrorAction SilentlyContinue | Select-Object -First 1
-    $vsix = Get-ChildItem (Join-Path $repo 'vscode-extension\dist') -Filter *.vsix -ErrorAction SilentlyContinue |
-            Sort-Object LastWriteTime -Descending | Select-Object -First 1
-    if (-not $vsix -and (Get-Command npx -ErrorAction SilentlyContinue)) {
+    $dist = Join-Path $repo 'vscode-extension\dist'
+    if (Get-Command npx -ErrorAction SilentlyContinue) {
+        # Always rebuild, so a git pull also updates the extension.
         Write-Ok 'building the .vsix (npx @vscode/vsce package)'
+        New-Item -ItemType Directory -Force -Path $dist | Out-Null
+        Get-ChildItem $dist -Filter *.vsix | Remove-Item -Force
         Push-Location (Join-Path $repo 'vscode-extension')
         try {
-            New-Item -ItemType Directory -Force -Path dist | Out-Null
-            cmd /c "npx --yes @vscode/vsce package --out dist\claude-profile-switcher.vsix >nul 2>&1"
+            $log = cmd /c "npx --yes @vscode/vsce@3 package --out dist\claude-profile-switcher.vsix 2>&1"
+            $buildFailed = $LASTEXITCODE -ne 0
         } finally { Pop-Location }
-        $vsix = Get-ChildItem (Join-Path $repo 'vscode-extension\dist') -Filter *.vsix -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($buildFailed) {
+            Write-Warn 'Building the .vsix failed:'
+            $log | Select-Object -Last 15 | ForEach-Object { Write-Host "      $_" -ForegroundColor DarkGray }
+        }
     }
+    $vsix = Get-ChildItem $dist -Filter *.vsix -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if (-not $code) { Write-Warn 'VS Code CLI ("code") not found: install the .vsix from VS Code (Extensions > ... > Install from VSIX).' }
-    elseif (-not $vsix) { Write-Warn 'No .vsix found: download it from the GitHub releases, or install Node.js and run this script again.' }
+    elseif (-not $vsix) { Write-Warn 'No .vsix: install Node.js (scoop install nodejs-lts) and run this script again, or get the extension from the GitHub releases.' }
     else {
         & $code.Source --install-extension $vsix.FullName --force | Out-Null
         Write-Ok "$($vsix.Name) installed"
