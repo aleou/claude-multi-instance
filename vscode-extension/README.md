@@ -1,4 +1,4 @@
-# Claude Profile Switcher
+# Account Switcher for Claude Code
 
 Use several Claude accounts (work, personal, a client…) with the **Claude Code** extension, and switch between them in one click from the status bar.
 

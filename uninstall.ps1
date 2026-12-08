@@ -26,7 +26,9 @@ Remove-Item -LiteralPath (Join-Path $loc.Desktop 'Claude Profiles.lnk') -Force -
 $code = Get-Command code, code-insiders -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($code) {
     Write-Host '  > Uninstalling the VS Code extension' -ForegroundColor Cyan
-    & $code.Source --uninstall-extension aleou.claude-profile-switcher 2>$null | Out-Null
+    foreach ($id in 'aleou.account-switcher-for-claude-code', 'aleou.claude-profile-switcher') {
+        cmd /c "`"$($code.Source)`" --uninstall-extension $id >nul 2>&1"
+    }
 }
 
 Remove-Module ClaudeProfiles -ErrorAction SilentlyContinue
