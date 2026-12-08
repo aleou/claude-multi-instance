@@ -1,0 +1,89 @@
+{
+  "name": "claude-profile-switcher",
+  "displayName": "Claude Profile Switcher",
+  "description": "Switch the Claude Code extension between several accounts (work, personal...) in one click.",
+  "version": "0.1.0",
+  "publisher": "aleou",
+  "license": "MIT",
+  "icon": "icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/aleou/claude-multi-instance.git"
+  },
+  "bugs": {
+    "url": "https://github.com/aleou/claude-multi-instance/issues"
+  },
+  "homepage": "https://github.com/aleou/claude-multi-instance#readme",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "keywords": [
+    "claude",
+    "claude code",
+    "account",
+    "profile",
+    "switch"
+  ],
+  "extensionKind": [
+    "ui",
+    "workspace"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "claudeProfiles.switch",
+        "title": "Switch Profile",
+        "category": "Claude Profiles",
+        "icon": "$(account)"
+      },
+      {
+        "command": "claudeProfiles.newProfile",
+        "title": "New Profile",
+        "category": "Claude Profiles"
+      },
+      {
+        "command": "claudeProfiles.openFolder",
+        "title": "Open Profiles Folder",
+        "category": "Claude Profiles"
+      }
+    ],
+    "configuration": {
+      "title": "Claude Profiles",
+      "properties": {
+        "claudeProfiles.root": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "Folder that holds the profiles and `profiles.json`. Empty: `%LOCALAPPDATA%\\ClaudeProfiles` on Windows, `~/.claude-profiles` elsewhere (or `CLAUDE_PROFILES_ROOT` if set)."
+        },
+        "claudeProfiles.applyToTerminal": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Also set `CLAUDE_CONFIG_DIR` for new integrated terminals, so the `claude` CLI uses the same account."
+        },
+        "claudeProfiles.afterSwitch": {
+          "type": "string",
+          "enum": [
+            "reload",
+            "ask",
+            "nothing"
+          ],
+          "enumDescriptions": [
+            "Reload the window right away (the Claude Code panel restarts with the new account).",
+            "Ask before reloading.",
+            "Do nothing; the new account is used after the next reload."
+          ],
+          "default": "reload",
+          "description": "What to do after switching profile."
+        }
+      }
+    }
+  }
+}

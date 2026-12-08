@@ -1,0 +1,12 @@
+# Build output
+vscode-extension/dist/
+*.vsix
+node_modules/
+
+# Never commit profile data: it holds sign-ins, chats and tokens.
+profiles.json
+.credentials.json
+**/desktop/
+**/code/
+*.ico
+!src/assets/*.ico
