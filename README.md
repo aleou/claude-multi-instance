@@ -29,7 +29,7 @@ claude-multi-instance gives each account its own profile, so they all stay signe
 
 - **One profile per account**: separate sign-in, chats, MCP servers and Claude Code settings.
 - **Side by side**: open as many profiles as you like at once.
-- **Colored icons**: each profile has its own tinted icon, on the shortcut and in the taskbar.
+- **Colored icons**: each profile gets Claude's icon in its own color, on the shortcut and in the taskbar. Icons follow Claude updates on their own.
 - **VS Code switcher**: switch the Claude Code panel and the `claude` CLI to another account in one click.
 - **Survives updates**: profiles live outside the install folder, so updating Claude updates them all.
 - **No credentials handled**: Claude writes the logins itself. Nothing is copied, stored or sent.

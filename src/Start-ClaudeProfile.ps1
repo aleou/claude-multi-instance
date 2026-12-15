@@ -39,10 +39,12 @@ if ($p.IsDefault) {
 }
 
 New-Item -ItemType Directory -Force -Path $p.DesktopDir, $p.CodeDir | Out-Null
-if (-not (Test-Path $p.IconPath)) { try { Update-CPIcon -Name $p.Name } catch { } }
 
 $env:CLAUDE_CONFIG_DIR = $p.CodeDir   # inherited by Claude Code sessions started from Desktop
 Start-Process -FilePath $claude.Exe -ArgumentList "--user-data-dir=`"$($p.DesktopDir)`""
+
+# While Claude starts: redraw the icon if it is missing or Claude changed its own.
+try { $null = Sync-CPIcons -Name $p.Name } catch { }
 
 # Tag the window(s) with the profile identity. The main window shows up a few seconds after
 # launch, and if the instance was already running Electron just focuses it: poll for a while.

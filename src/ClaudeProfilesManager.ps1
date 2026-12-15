@@ -343,7 +343,11 @@ function Update-Profiles {
     $ui.ProfileList.ItemsSource = @($items)
 }
 
-function Update-All { Update-Install; Update-Profiles }
+function Update-All {
+    Update-Install
+    if (-not $Demo) { try { $null = Sync-CPIcons } catch { } }   # redraw icons Claude or this tool changed
+    Update-Profiles
+}
 
 # --------------------------------------------------------------------------- per-profile actions
 
