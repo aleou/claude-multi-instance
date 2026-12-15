@@ -79,6 +79,7 @@ if ($profiles.Count) {
         Update-CPShortcuts -Name $p.Name
         Write-Ok $p.Name
     }
+    [ClaudeMultiInstance.IconFactory]::NotifyShell()   # make Explorer drop its cached copy of the old icons
 }
 
 # ----------------------------------------------------------------------------- VS Code extension

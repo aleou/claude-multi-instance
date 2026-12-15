@@ -6,6 +6,7 @@
 //  - ShortcutIdentity: writes the same AppUserModelID into a .lnk file, so the pinned
 //                     shortcut and the running window merge into a single taskbar button.
 //  - IconFactory    : builds a multi-size .ico tinted with the profile color.
+//  - ExeIcon        : reads Claude's app icon (256 px) out of claude.exe.
 
 using System;
 using System.Collections.Generic;
@@ -167,9 +168,8 @@ namespace ClaudeMultiInstance
     {
         static readonly int[] Sizes = { 16, 20, 24, 32, 40, 48, 64, 128, 256 };
 
-        /// <summary>Creates a tinted .ico. If basePng exists, its hue is replaced by the color's hue
-        /// (saturation and brightness are kept, so the result keeps the original look).
-        /// Otherwise a rounded tile with the profile's initial is drawn.</summary>
+        /// <summary>Creates a tinted .ico. If basePng exists, Claude's icon is recolored with the profile
+        /// color (see Tint). Otherwise a rounded tile with the profile's initial is drawn.</summary>
         public static void Create(string basePng, string hexColor, string initial, string icoPath, string previewPngPath)
         {
             Color color = ColorTranslator.FromHtml(hexColor);
@@ -206,28 +206,57 @@ namespace ClaudeMultiInstance
             return bmp;
         }
 
+        /// <summary>Recolors Claude's app icon (a rounded orange tile with a light gradient and a white glyph):
+        /// the orange becomes the profile color, the glyph stays white. Each pixel is split by how saturated it
+        /// is compared to the tile's average orange: the colored part takes the profile color, shaded like the
+        /// original gradient; the rest stays white. Shape, rounded corners and anti-aliasing are kept.</summary>
         static Bitmap Tint(string basePng, Color target)
         {
             Bitmap bmp;
             using (var src = Image.FromFile(basePng)) bmp = Square256(src);
-            float hue = target.GetHue() / 360f;
             var rect = new Rectangle(0, 0, bmp.Width, bmp.Height);
             BitmapData data = bmp.LockBits(rect, ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
             int bytes = Math.Abs(data.Stride) * bmp.Height;
             byte[] px = new byte[bytes];
             Marshal.Copy(data.Scan0, px, 0, bytes);
+
+            // Reference: the average of the tile's opaque, saturated pixels.
+            double sumS = 0, sumV = 0; int n = 0;
+            for (int i = 0; i < bytes; i += 4)
+            {
+                if (px[i + 3] < 250) continue;
+                double s, v; SatVal(px[i + 2], px[i + 1], px[i], out s, out v);
+                if (s < 0.35) continue;
+                sumS += s; sumV += v; n++;
+            }
+            double refS = n > 0 ? sumS / n : 0.6, refV = n > 0 ? sumV / n : 0.85;
+
+            double[] tile = { target.R, target.G, target.B };
+            double luma = (0.2126 * target.R + 0.7152 * target.G + 0.0722 * target.B) / 255;
+            bool darkGlyph = luma > 0.75;   // on a very light color a white glyph would vanish
+
             for (int i = 0; i < bytes; i += 4)
             {
                 if (px[i + 3] == 0) continue;
-                double h, s, v;
-                RgbToHsv(px[i + 2], px[i + 1], px[i], out h, out s, out v);
-                byte r, g, b;
-                HsvToRgb(hue, s, v, out r, out g, out b);
-                px[i] = b; px[i + 1] = g; px[i + 2] = r;
+                double s, v; SatVal(px[i + 2], px[i + 1], px[i], out s, out v);
+                double w = Math.Min(1, s / refS);             // 1 = tile, 0 = glyph
+                double shade = v / refV;                       // keeps the tile's gradient
+                double glyphLevel = darkGlyph ? 40 : 255 * v;
+                for (int k = 0; k < 3; k++)
+                {
+                    double c = Math.Min(255, tile[k] * shade);
+                    px[i + 2 - k] = (byte)Math.Round(glyphLevel * (1 - w) + c * w);   // BGRA in memory
+                }
             }
             Marshal.Copy(px, 0, data.Scan0, bytes);
             bmp.UnlockBits(data);
             return bmp;
+        }
+
+        static void SatVal(byte r, byte g, byte b, out double s, out double v)
+        {
+            int max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b));
+            v = max / 255.0; s = max == 0 ? 0 : (max - min) / (double)max;
         }
 
         static Bitmap LetterTile(Color color, string initial)
@@ -298,34 +327,69 @@ namespace ClaudeMultiInstance
             }
         }
 
-        static void RgbToHsv(byte r8, byte g8, byte b8, out double h, out double s, out double v)
+        [DllImport("shell32.dll")]
+        static extern void SHChangeNotify(int eventId, uint flags, IntPtr item1, IntPtr item2);
+
+        /// <summary>Tells Explorer that icons changed, so shortcuts and the taskbar drop their cached copy.</summary>
+        public static void NotifyShell()
         {
-            double r = r8 / 255.0, g = g8 / 255.0, b = b8 / 255.0;
-            double max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b)), d = max - min;
-            v = max; s = max == 0 ? 0 : d / max; h = 0;
-            if (d == 0) return;
-            if (max == r) h = ((g - b) / d) % 6;
-            else if (max == g) h = (b - r) / d + 2;
-            else h = (r - g) / d + 4;
-            h /= 6; if (h < 0) h += 1;
+            SHChangeNotify(0x08000000 /* SHCNE_ASSOCCHANGED */, 0 /* SHCNF_IDLIST */, IntPtr.Zero, IntPtr.Zero);
+        }
+    }
+
+    /// <summary>Reads the application icon embedded in an .exe.</summary>
+    public static class ExeIcon
+    {
+        const uint LoadAsDataFile = 0x2, LoadAsImageResource = 0x20;
+        static readonly IntPtr RtIcon = (IntPtr)3, RtGroupIcon = (IntPtr)14;
+
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        static extern IntPtr LoadLibraryEx(string file, IntPtr reserved, uint flags);
+        [DllImport("kernel32.dll")] static extern bool FreeLibrary(IntPtr module);
+        [DllImport("kernel32.dll")] static extern IntPtr FindResource(IntPtr module, IntPtr name, IntPtr type);
+        [DllImport("kernel32.dll")] static extern IntPtr LoadResource(IntPtr module, IntPtr res);
+        [DllImport("kernel32.dll")] static extern IntPtr LockResource(IntPtr data);
+        [DllImport("kernel32.dll")] static extern uint SizeofResource(IntPtr module, IntPtr res);
+        delegate bool EnumNamesProc(IntPtr module, IntPtr type, IntPtr name, IntPtr param);
+        [DllImport("kernel32.dll")] static extern bool EnumResourceNames(IntPtr module, IntPtr type, EnumNamesProc proc, IntPtr param);
+
+        static byte[] Read(IntPtr module, IntPtr name, IntPtr type)
+        {
+            IntPtr res = FindResource(module, name, type);
+            if (res == IntPtr.Zero) return null;
+            var bytes = new byte[SizeofResource(module, res)];
+            Marshal.Copy(LockResource(LoadResource(module, res)), bytes, 0, bytes.Length);
+            return bytes;
         }
 
-        static void HsvToRgb(double h, double s, double v, out byte r, out byte g, out byte b)
+        /// <summary>Saves the largest frame of the exe's first icon to outPath. Returns false when the exe
+        /// has no icon or that frame is not stored as PNG (Windows stores 256 px frames as PNG).</summary>
+        public static bool ExtractLargestPng(string exePath, string outPath)
         {
-            int i = (int)Math.Floor(h * 6) % 6;
-            double f = h * 6 - Math.Floor(h * 6);
-            double p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s);
-            double rr, gg, bb;
-            switch (i)
+            IntPtr module = LoadLibraryEx(exePath, IntPtr.Zero, LoadAsDataFile | LoadAsImageResource);
+            if (module == IntPtr.Zero) return false;
+            try
             {
-                case 0: rr = v; gg = t; bb = p; break;
-                case 1: rr = q; gg = v; bb = p; break;
-                case 2: rr = p; gg = v; bb = t; break;
-                case 3: rr = p; gg = q; bb = v; break;
-                case 4: rr = t; gg = p; bb = v; break;
-                default: rr = v; gg = p; bb = q; break;
+                IntPtr group = IntPtr.Zero;
+                EnumResourceNames(module, RtGroupIcon, (m, t, name, p) => { group = name; return false; }, IntPtr.Zero);
+                byte[] dir = group == IntPtr.Zero ? null : Read(module, group, RtGroupIcon);
+                if (dir == null || dir.Length < 6) return false;
+                // GRPICONDIR: 6-byte header, then 14-byte entries (width, height, ..., ushort id at +12)
+                int count = BitConverter.ToUInt16(dir, 4), bestSize = 0, bestId = -1;
+                for (int i = 0; i < count && 6 + i * 14 + 14 <= dir.Length; i++)
+                {
+                    int o = 6 + i * 14, size = dir[o] == 0 ? 256 : dir[o];
+                    if (size > bestSize) { bestSize = size; bestId = BitConverter.ToUInt16(dir, o + 12); }
+                }
+                if (bestId < 0) return false;
+                byte[] png = Read(module, (IntPtr)bestId, RtIcon);
+                byte[] signature = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+                if (png == null || png.Length < signature.Length) return false;
+                for (int i = 0; i < signature.Length; i++) if (png[i] != signature[i]) return false;
+                File.WriteAllBytes(outPath, png);
+                return true;
             }
-            r = (byte)Math.Round(rr * 255); g = (byte)Math.Round(gg * 255); b = (byte)Math.Round(bb * 255);
+            finally { FreeLibrary(module); }
         }
     }
 }

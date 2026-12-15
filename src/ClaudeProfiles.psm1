@@ -5,7 +5,7 @@
   One Claude Desktop installation, several isolated profiles. Each profile lives in
       <root>\<Name>\desktop   Electron data (account, chats, MCP config)  -> --user-data-dir
       <root>\<Name>\code      Claude Code config + credentials             -> CLAUDE_CONFIG_DIR
-      <root>\<Name>\icon.ico  tinted icon used by shortcuts and the taskbar
+      <root>\<Name>\icon.ico  tinted icon used by shortcuts and the taskbar (icon.key: what it was drawn from)
   and <root>\profiles.json lists the profiles. <root> defaults to %LOCALAPPDATA%\ClaudeProfiles.
 
   The built-in "Default" profile is Claude as installed: %APPDATA%\Claude and ~\.claude.
@@ -17,6 +17,7 @@ $ErrorActionPreference = 'Stop'
 $script:ModuleDir   = $PSScriptRoot
 $script:DefaultName = 'Default'
 $script:NamePattern = '^[A-Za-z0-9][A-Za-z0-9_-]{0,23}$'
+$script:IconVersion = 3  # bump when IconFactory draws differently, so existing icons are redrawn
 $script:Palette = [ordered]@{
     Blue   = '#3B8DE0'
     Green  = '#2FA36B'
@@ -115,13 +116,32 @@ function Get-CPClaudeMissingMessage {
 }
 
 function Get-CPBaseIconPng {
+    <# Path to Claude's app icon as a 256 px PNG (the one the taskbar shows), or $null. It is read out of
+       claude.exe once and kept in <root>\cache\, keyed by the exe's size and date. #>
     $claude = Find-ClaudeDesktop
     if (-not $claude) { return $null }
-    $dirs = @($claude.Dir)
-    $dirs += Get-ChildItem $claude.Dir -Directory -Filter 'app-*' -ErrorAction SilentlyContinue | Sort-Object Name -Descending | ForEach-Object FullName
-    foreach ($d in $dirs) {
-        $png = Join-Path $d 'resources\ion-dist\images\claude_app_icon.png'
-        if (Test-Path $png) { return $png }
+    $exes = @($claude.Exe)
+    $exes += Get-ChildItem $claude.Dir -Directory -Filter 'app-*' -ErrorAction SilentlyContinue | Sort-Object Name -Descending |
+             ForEach-Object { Join-Path $_.FullName 'claude.exe' }
+    foreach ($path in $exes) {
+        $exe = Get-Item -LiteralPath $path -ErrorAction SilentlyContinue
+        if (-not $exe) { continue }
+        $cacheDir = Join-Path (Get-CPRoot) 'cache'
+        $cache = Join-Path $cacheDir ('claude_app_icon-{0}-{1}.png' -f $exe.Length, $exe.LastWriteTimeUtc.Ticks)
+        if (Test-Path -LiteralPath $cache) { return $cache }
+        $tmp = "$cache.$PID.tmp"
+        try {
+            Import-CPNative
+            New-Item -ItemType Directory -Force -Path $cacheDir | Out-Null
+            if ([ClaudeMultiInstance.ExeIcon]::ExtractLargestPng($exe.FullName, $tmp)) {
+                Move-Item -LiteralPath $tmp -Destination $cache -Force
+                Get-ChildItem $cacheDir -Filter 'claude_app_icon-*.png' | Where-Object FullName -ne $cache | Remove-Item -Force -ErrorAction SilentlyContinue
+                return $cache
+            }
+        } catch {
+        } finally {
+            Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+        }
     }
     return $null
 }
@@ -221,17 +241,53 @@ function Remove-CPProfile {
     if ($DeleteData -and (Test-Path $p.Dir)) { Remove-Item -LiteralPath $p.Dir -Recurse -Force }
 }
 
+function Get-CPIconSource {
+    <# What a profile's icon is drawn from: the base PNG ($null for a letter tile) and a key that changes
+       whenever the icon must be redrawn (new Claude icon, new color, new style, new drawing code). #>
+    param([Parameter(Mandatory)]$InputProfile)
+    $base = if ((Get-CPConfig).iconStyle -eq 'letter') { $null } else { Get-CPBaseIconPng }
+    $baseKey = if ($base) { Split-Path $base -Leaf } else { 'letter' }   # the cache name changes with claude.exe
+    [pscustomobject]@{ Base = $base; Key = "$($script:IconVersion)|$($InputProfile.Color)|$baseKey" }
+}
+
 function Update-CPIcon {
     param([Parameter(Mandatory)][string]$Name)
     $p = Get-CPProfile -Name $Name
     if ($p.IsDefault) { return }
     Import-CPNative
     New-Item -ItemType Directory -Force -Path $p.Dir | Out-Null
-    $base = if ((Get-CPConfig).iconStyle -eq 'letter') { $null } else { Get-CPBaseIconPng }
+    $source = Get-CPIconSource $p
     $tmp = "$($p.IconPath).tmp"
-    [ClaudeMultiInstance.IconFactory]::Create($base, $p.Color, $p.Name, $tmp, (Join-Path $p.Dir 'icon.png'))
+    [ClaudeMultiInstance.IconFactory]::Create($source.Base, $p.Color, $p.Name, $tmp, (Join-Path $p.Dir 'icon.png'))
     [IO.File]::Copy($tmp, $p.IconPath, $true)   # icon.ico may be held open by Explorer: copy over, then drop tmp
     [IO.File]::Delete($tmp)
+    [IO.File]::WriteAllText((Join-Path $p.Dir 'icon.key'), $source.Key)
+}
+
+function Test-CPIconCurrent {
+    <# $true when the profile's icon exists and was drawn from what Get-CPIconSource gives today. #>
+    param([Parameter(Mandatory)][string]$Name)
+    $p = Get-CPProfile -Name $Name
+    if ($p.IsDefault) { return $true }
+    $keyFile = Join-Path $p.Dir 'icon.key'
+    if (-not (Test-Path -LiteralPath $p.IconPath) -or -not (Test-Path -LiteralPath $keyFile)) { return $false }
+    return [IO.File]::ReadAllText($keyFile) -eq (Get-CPIconSource $p).Key
+}
+
+function Sync-CPIcons {
+    <# Redraws the icons that are out of date (Claude updated its icon, or a newer version of this tool
+       draws them differently) and rewrites those profiles' shortcuts. Returns the profiles refreshed. #>
+    param([string[]]$Name)
+    $names = if ($Name) { $Name } else { @((Get-CPConfig).profiles | ForEach-Object name) }
+    $done = @()
+    foreach ($n in $names) {
+        if (Test-CPIconCurrent -Name $n) { continue }
+        Update-CPIcon -Name $n
+        Update-CPShortcuts -Name $n
+        $done += $n
+    }
+    if ($done) { [ClaudeMultiInstance.IconFactory]::NotifyShell() }
+    return $done
 }
 
 function Get-CPSignInState {
