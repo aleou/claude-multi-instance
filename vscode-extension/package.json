@@ -2,7 +2,7 @@
   "name": "profiles-for-claude-code",
   "displayName": "Profiles for Claude Code",
   "description": "Several Claude accounts in Claude Code (work, personal...): switch in one click from the status bar. Profiles shared with Claude Desktop.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "aleou",
   "license": "MIT",
   "icon": "icon.png",
@@ -27,16 +27,23 @@
     "profile",
     "switch",
     "multiple accounts",
-    "account switcher"
+    "account switcher",
+    "remote",
+    "ssh",
+    "wsl"
   ],
   "extensionKind": [
-    "ui",
-    "workspace"
+    "workspace",
+    "ui"
   ],
   "activationEvents": [
     "onStartupFinished"
   ],
   "main": "./extension.js",
+  "scripts": {
+    "test": "node --test",
+    "test:integration": "node test-integration/run.js"
+  },
   "contributes": {
     "commands": [
       {
@@ -63,7 +70,7 @@
           "type": "string",
           "default": "",
           "scope": "machine",
-          "markdownDescription": "Folder that holds the profiles and `profiles.json`. Empty: `%LOCALAPPDATA%\\ClaudeProfiles` on Windows, `~/.claude-profiles` elsewhere (or `CLAUDE_PROFILES_ROOT` if set)."
+          "markdownDescription": "Folder that holds the profiles and `profiles.json` on this machine (in a remote window: on the remote machine). Empty: `%LOCALAPPDATA%\\ClaudeProfiles` on Windows, `~/.claude-profiles` elsewhere (or `CLAUDE_PROFILES_ROOT` if set)."
         },
         "claudeProfiles.applyToTerminal": {
           "type": "boolean",
@@ -84,6 +91,11 @@
           ],
           "default": "reload",
           "description": "What to do after switching profile."
+        },
+        "claudeProfiles.wsl.useWindowsProfiles": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "In a WSL window, use the Windows profiles (`%LOCALAPPDATA%\\ClaudeProfiles`, through `/mnt/c`) instead of separate ones for the distribution: same accounts and same sign-ins as Windows, no `/login` needed in WSL. Slower, since the profile folder sits on the Windows drive. Ignored when `claudeProfiles.root` is set. The **Default** profile stays the distribution's own `~/.claude`."
         }
       }
     }

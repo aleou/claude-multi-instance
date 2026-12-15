@@ -13,6 +13,10 @@ src/
   ClaudeProfilesManager.ps1   the WPF manager
   assets/
 vscode-extension/             the VS Code switcher, plain JavaScript, no dependencies
+  extension.js                VS Code side: status bar, commands, settings
+  lib.js                      everything else (profiles, paths, account, WSL), testable without VS Code
+  test/                       unit tests (node --test), with a fake host and a fake vscode module
+  test-integration/           runs the extension in a real, isolated VS Code
 install.ps1 / uninstall.ps1
 Launch.cmd                    runs the manager from src\ without installing
 ```
@@ -35,9 +39,12 @@ Everything targets Windows PowerShell 5.1, which ships with Windows. Don't use P
 
   Then reload VS Code (*Developer: Reload Window*).
 
+  Tests: `npm test` (unit tests, also run by CI), and `npm run test:integration` to run the extension in a real, isolated VS Code (local window).
+  Remote windows cannot be opened from a test: check those by hand in an SSH or WSL window.
+
 ## Pull requests
 
-CI packages the extension and checks every PowerShell script (parse, PSScriptAnalyzer errors, native code compile).
+CI runs the extension's unit tests, packages it and checks every PowerShell script (parse, PSScriptAnalyzer errors, native code compile).
 Please describe what you tested, and how Claude Desktop is installed on the machine you tested on.
 
 ## Releasing the extension
