@@ -69,6 +69,7 @@ After that, open profiles in any order. Sign-in comes back through a `claude://`
 
 **Switch accounts in VS Code**: click **Claude: Default** in the status bar and pick a profile.
 The window reloads on that account. The first time, run `/login` in Claude Code. New terminals follow, so `claude` uses the same account.
+In a Remote SSH, WSL or container window, profiles belong to the remote machine: install the extension there too. See [the extension README](vscode-extension/README.md#remote-windows-ssh-wsl-containers).
 
 <details>
 <summary><b>Command line</b></summary>
@@ -147,6 +148,7 @@ Cowork needs the MSIX build, so it is not available with this project.
 | A pinned shortcut broke after an update | Run `install.ps1` again, or pin the shortcut created by the manager. |
 | The VS Code extension is missing | `install.ps1` needs Node.js (`scoop install nodejs-lts`) and the `code` command, and prints the error if the build fails. You can also install the `.vsix` from the [releases](https://github.com/aleou/claude-multi-instance/releases). |
 | `claude` in an external terminal uses the wrong account | Set `CLAUDE_CONFIG_DIR` to the profile's `code` folder in that terminal. |
+| In a remote window the status bar shows **Claude: local only** | Install the extension on the remote machine too (Extensions view, *Install in SSH: …*), then reload. |
 </details>
 
 ## Security

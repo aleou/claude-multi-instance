@@ -4,89 +4,46 @@
 // default). The Claude Code extension passes the variables listed in `claudeCode.environmentVariables`
 // to its process. Switching profile = pointing CLAUDE_CONFIG_DIR at another folder, then reloading.
 //
+// Remote windows (SSH, WSL, containers): Claude Code runs on the remote machine, so this extension
+// prefers to run there too ("extensionKind": ["workspace", "ui"]). Profiles are then the remote
+// machine's own, and `claudeCode.environmentVariables`, a machine-scoped setting, is written to
+// that machine's Remote settings: the only ones Claude Code reads there.
+//
 // This extension never reads or stores credentials: each profile folder holds its own login,
 // written by Claude Code itself the first time you sign in there.
 
 'use strict';
 
 const vscode = require('vscode');
-const fs = require('fs');
 const os = require('os');
-const path = require('path');
+const lib = require('./lib');
 
-const ENV_NAME = 'CLAUDE_CONFIG_DIR';
+const { ENV_NAME, NAME_PATTERN, PALETTE } = lib;
 const CLAUDE_ENV_SETTING = 'claudeCode.environmentVariables';
-const DEFAULT_PROFILE = 'Default';
-const DEFAULT_COLOR = '#D97757';
-const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,23}$/;
-const PALETTE = {
-  Blue: '#3B8DE0', Green: '#2FA36B', Purple: '#8B5CF6', Pink: '#E0457B',
-  Teal: '#14A3A3', Amber: '#D99A00', Red: '#DC4C3E', Indigo: '#5161D6'
-};
 
 /** @type {vscode.StatusBarItem} */
 let statusItem;
 let configWatcher;
+/** @type {vscode.ExtensionContext} */
+let ctx;
+/** Where this extension runs compared with the window. */
+let placement = { remoteName: undefined, stranded: false, label: 'this computer' };
+
+const H = () => lib.host();
 
 // --------------------------------------------------------------------------- profiles
 
-function profilesRoot() {
-  const custom = vscode.workspace.getConfiguration('claudeProfiles').get('root');
-  if (custom) return custom;
-  if (process.env.CLAUDE_PROFILES_ROOT) return process.env.CLAUDE_PROFILES_ROOT;
-  if (process.platform === 'win32' && process.env.LOCALAPPDATA) {
-    return path.join(process.env.LOCALAPPDATA, 'ClaudeProfiles');
-  }
-  return path.join(os.homedir(), '.claude-profiles');
+function settings() {
+  const cfg = vscode.workspace.getConfiguration('claudeProfiles');
+  return { root: cfg.get('root'), wslUseWindowsProfiles: cfg.get('wsl.useWindowsProfiles') };
 }
 
-function configPath() {
-  return path.join(profilesRoot(), 'profiles.json');
+function rootInfo() {
+  return lib.profilesRoot(H(), settings());
 }
 
-function readConfig() {
-  try {
-    const text = fs.readFileSync(configPath(), 'utf8').replace(/^﻿/, '');
-    const cfg = JSON.parse(text);
-    if (!Array.isArray(cfg.profiles)) cfg.profiles = [];
-    return cfg;
-  } catch {
-    return { version: 1, claudeExe: null, iconStyle: 'claude', profiles: [] };
-  }
-}
-
-function writeConfig(cfg) {
-  fs.mkdirSync(profilesRoot(), { recursive: true });
-  fs.writeFileSync(configPath(), JSON.stringify(cfg, null, 2) + '\n', 'utf8');
-}
-
-function defaultCodeDir() {
-  return path.join(os.homedir(), '.claude');
-}
-
-/** Profiles known to this machine, Default first. */
-function listProfiles() {
-  const root = profilesRoot();
-  const list = [{ name: DEFAULT_PROFILE, color: DEFAULT_COLOR, codeDir: defaultCodeDir(), isDefault: true }];
-  for (const p of readConfig().profiles) {
-    if (!p || typeof p.name !== 'string' || !NAME_PATTERN.test(p.name)) continue;
-    list.push({ name: p.name, color: p.color || PALETTE.Blue, codeDir: path.join(root, p.name, 'code'), isDefault: false });
-  }
-  return list;
-}
-
-function samePath(a, b) {
-  const norm = (p) => path.resolve(p).replace(/[\\/]+$/, '');
-  return process.platform === 'win32'
-    ? norm(a).toLowerCase() === norm(b).toLowerCase()
-    : norm(a) === norm(b);
-}
-
-function isSignedIn(profile) {
-  // On Windows and Linux Claude Code stores its login in <config dir>/.credentials.json.
-  // On macOS it lives in the Keychain, so we cannot tell.
-  if (process.platform === 'darwin') return undefined;
-  return fs.existsSync(path.join(profile.codeDir, '.credentials.json'));
+function listProfiles(info = rootInfo()) {
+  return lib.listProfiles(H(), info.root);
 }
 
 // --------------------------------------------------------------------------- settings
@@ -102,67 +59,132 @@ function currentConfigDir() {
   return entry && entry.value ? entry.value : null;
 }
 
-/** The active profile, or a pseudo-profile when CLAUDE_CONFIG_DIR points somewhere else. */
-function currentProfile() {
-  const dir = currentConfigDir();
-  const profiles = listProfiles();
-  if (!dir) return profiles[0];
-  const match = profiles.find((p) => !p.isDefault && samePath(p.codeDir, dir));
-  return match || { name: 'Custom', color: undefined, codeDir: dir, isDefault: false, isCustom: true };
+function currentProfile(info = rootInfo()) {
+  return lib.resolveCurrent(H(), listProfiles(info), currentConfigDir());
 }
 
-function terminalEnvKey() {
-  if (process.platform === 'win32') return 'terminal.integrated.env.windows';
-  if (process.platform === 'darwin') return 'terminal.integrated.env.osx';
-  return 'terminal.integrated.env.linux';
+/** New integrated terminals get CLAUDE_CONFIG_DIR on the machine where this extension runs. */
+function syncTerminalEnv(profile = currentProfile()) {
+  const collection = ctx.environmentVariableCollection;
+  collection.persistent = true;
+  const apply = vscode.workspace.getConfiguration('claudeProfiles').get('applyToTerminal');
+  if (apply && !profile.isDefault && !profile.isInvalid) {
+    collection.replace(ENV_NAME, profile.codeDir);
+    collection.description = `Claude profile: ${profile.name}`;
+  } else {
+    collection.delete(ENV_NAME);
+  }
+}
+
+/** Version 0.1.0 put CLAUDE_CONFIG_DIR in terminal.integrated.env.*: remove it, terminals use the collection now. */
+async function migrateLegacyTerminalEnv() {
+  const config = vscode.workspace.getConfiguration();
+  const key = lib.terminalEnvKey(H());
+  const inspected = config.inspect(key);
+  const cleaned = lib.terminalEnvWithoutLegacy(H(), inspected && inspected.globalValue, listProfiles());
+  if (!cleaned) return;
+  await config.update(key, Object.keys(cleaned).length ? cleaned : undefined, vscode.ConfigurationTarget.Global);
 }
 
 async function applyProfile(profile) {
-  const config = vscode.workspace.getConfiguration();
-  const target = vscode.ConfigurationTarget.Global;
-
-  // 1. Claude Code extension
-  const vars = claudeEnvVars().filter((v) => v.name !== ENV_NAME);
-  if (!profile.isDefault) {
-    fs.mkdirSync(profile.codeDir, { recursive: true });
-    vars.push({ name: ENV_NAME, value: profile.codeDir });
-  }
-  await config.update(CLAUDE_ENV_SETTING, vars.length ? vars : undefined, target);
-
-  // 2. Integrated terminal (claude CLI)
-  if (vscode.workspace.getConfiguration('claudeProfiles').get('applyToTerminal')) {
-    const key = terminalEnvKey();
-    const inspected = config.inspect(key);
-    const env = Object.assign({}, (inspected && inspected.globalValue) || {});
-    if (profile.isDefault) delete env[ENV_NAME];
-    else env[ENV_NAME] = profile.codeDir;
-    await config.update(key, Object.keys(env).length ? env : undefined, target);
-  }
+  if (!profile.isDefault) H().fs.mkdirSync(profile.codeDir, { recursive: true });
+  const vars = lib.envVarsFor(claudeEnvVars(), profile);
+  // Machine-scoped: in a remote window VS Code writes it to that machine's Remote settings.
+  await vscode.workspace.getConfiguration().update(CLAUDE_ENV_SETTING, vars.length ? vars : undefined, vscode.ConfigurationTarget.Global);
+  syncTerminalEnv(profile);
 }
 
 // --------------------------------------------------------------------------- UI
 
+function md(text) {
+  // Emails and names come from files: keep them from being read as Markdown.
+  return String(text).replace(/[\\`*_{}[\]()#+\-.!|<>]/g, '\\$&');
+}
+
+/** A path shown as code: nothing to escape inside, except the backtick itself. */
+function code(text) {
+  return '`' + String(text).replace(/`/g, "'") + '`';
+}
+
 function updateStatus() {
-  const profile = currentProfile();
-  const signedIn = profile.isCustom ? undefined : isSignedIn(profile);
-  statusItem.text = `$(account) Claude: ${profile.name}`;
-  statusItem.color = profile.isDefault ? undefined : profile.color;
-  const md = new vscode.MarkdownString(undefined, true);
-  md.appendMarkdown(`**Claude profile: ${profile.name}**\n\n`);
-  md.appendMarkdown(`Config folder: \`${profile.codeDir}\`\n\n`);
-  if (signedIn === false) md.appendMarkdown('$(warning) Not signed in yet: run `/login` in Claude Code.\n\n');
-  if (signedIn === true) md.appendMarkdown('$(pass) Signed in\n\n');
-  md.appendMarkdown('Click to switch profile.');
-  statusItem.tooltip = md;
+  if (placement.stranded) {
+    statusItem.text = '$(warning) Claude: local only';
+    statusItem.color = undefined;
+    const tip = new vscode.MarkdownString(undefined, true);
+    tip.appendMarkdown(`**Claude profile: not available in this ${md(placement.label)} window**\n\n`);
+    tip.appendMarkdown('Claude Code runs on the remote machine, but this extension is only installed on this computer. ');
+    tip.appendMarkdown('Install it on the remote machine too (Extensions view, *Install in…*).\n\nClick for details.');
+    statusItem.tooltip = tip;
+    statusItem.show();
+    return;
+  }
+
+  const info = rootInfo();
+  const profile = currentProfile(info);
+  const signedIn = lib.isSignedIn(H(), profile);
+  const account = signedIn === false ? null : lib.readAccount(H(), profile);
+
+  statusItem.text = profile.isInvalid ? '$(warning) Claude: invalid profile' : `$(account) Claude: ${profile.name}`;
+  statusItem.color = profile.isDefault || profile.isCustom ? undefined : profile.color;
+
+  const tip = new vscode.MarkdownString(undefined, true);
+  tip.appendMarkdown(`**Claude profile: ${md(profile.name)}**\n\n`);
+  if (account) tip.appendMarkdown(`$(person) ${md(lib.describeAccount(account))}\n\n`);
+  tip.appendMarkdown(`$(${placement.remoteName ? 'remote' : 'device-desktop'}) ${md(placement.label)}`);
+  if (info.sharedWithWindows) tip.appendMarkdown(' · profiles shared with Windows');
+  tip.appendMarkdown('\n\n');
+  if (info.wslShareFailed) tip.appendMarkdown('$(warning) Could not find the Windows profiles folder: using this distribution\'s own profiles.\n\n');
+  if (profile.isInvalid) {
+    tip.appendMarkdown(`$(warning) \`${ENV_NAME}\` points to a folder that does not exist on this machine: ${code(profile.codeDir)}. Pick a profile to fix it.\n\n`);
+  } else {
+    tip.appendMarkdown(`Config folder: ${code(profile.codeDir)}\n\n`);
+  }
+  if (signedIn === false) {
+    tip.appendMarkdown(placement.remoteName
+      ? '$(warning) Not signed in on this machine yet: run `/login` in Claude Code. Sign-ins stay on the machine where they were made.\n\n'
+      : '$(warning) Not signed in yet: run `/login` in Claude Code.\n\n');
+  }
+  if (signedIn === true && !account) tip.appendMarkdown('$(pass) Signed in\n\n');
+  tip.appendMarkdown('Click to switch profile.');
+  statusItem.tooltip = tip;
   statusItem.show();
 }
 
+/**
+ * Remote window, profile not signed in on that machine: say why /login is needed again.
+ * Sign-ins are never copied between machines, so a profile signed in on this computer starts
+ * signed out on each remote machine. "Don't show again" is remembered per machine and profile.
+ */
+async function warnRemoteLogin() {
+  if (!placement.remoteName || placement.stranded) return;
+  const profile = currentProfile();
+  if (profile.isInvalid || lib.isSignedIn(H(), profile) !== false) return;
+  const key = `remoteLoginWarning.dismissed:${placement.label}:${profile.codeDir}`;
+  if (ctx.globalState.get(key)) return;
+  const answer = await vscode.window.showWarningMessage(
+    `Claude profile "${profile.name}" is not signed in on ${placement.label}. ` +
+    'Sign-ins stay on the machine where they were made, so in a remote window you sign in again once: run /login in Claude Code.',
+    'Got it', "Don't show again");
+  if (answer === "Don't show again") await ctx.globalState.update(key, true);
+}
+
+async function explainStranded() {
+  const answer = await vscode.window.showWarningMessage(
+    `Claude Code runs on the remote machine (${placement.label}), but Profiles for Claude Code is only installed on this computer, ` +
+    'so it cannot see or change the remote account. Install it on the remote machine, then reload the window.',
+    'Show extension');
+  if (answer) await vscode.commands.executeCommand('workbench.extensions.search', `@id:${ctx.extension.id}`);
+}
+
 async function pickProfile() {
-  const current = currentProfile();
-  const items = listProfiles().map((p) => {
-    const signedIn = isSignedIn(p);
+  if (placement.stranded) return explainStranded();
+  const info = rootInfo();
+  const current = currentProfile(info);
+  const items = listProfiles(info).map((p) => {
+    const signedIn = lib.isSignedIn(H(), p);
+    const account = signedIn === false ? null : lib.readAccount(H(), p);
     const isCurrent = !current.isCustom && current.name === p.name;
-    const state = signedIn === true ? 'signed in' : signedIn === false ? 'not signed in yet' : '';
+    const state = account ? lib.describeAccount(account) : signedIn === true ? 'signed in' : signedIn === false ? 'not signed in yet' : '';
     return {
       label: `${isCurrent ? '$(check)' : '$(account)'} ${p.name}`,
       description: [isCurrent ? 'current' : '', state, p.isDefault ? 'standard ~/.claude' : ''].filter(Boolean).join(' · '),
@@ -174,8 +196,9 @@ async function pickProfile() {
   items.push({ label: '$(add) New profile…', action: 'new' });
   items.push({ label: '$(folder-opened) Open profiles folder', action: 'folder' });
 
+  const where = placement.remoteName ? ` on ${placement.label}` : '';
   const choice = await vscode.window.showQuickPick(items, {
-    title: 'Claude Profiles',
+    title: `Claude Profiles${where}`,
     placeHolder: `Current: ${current.name}. Pick the account Claude Code should use`
   });
   if (!choice) return;
@@ -186,10 +209,16 @@ async function pickProfile() {
 }
 
 async function switchTo(profile) {
+  if (placement.stranded) return explainStranded();
   await applyProfile(profile);
   updateStatus();
-  const signedIn = isSignedIn(profile);
-  const hint = signedIn === false ? ' First time here: run /login in Claude Code after the reload.' : '';
+  const signedIn = lib.isSignedIn(H(), profile);
+  const where = placement.remoteName ? ` on ${placement.label}` : '';
+  const hint = signedIn === false
+    ? (placement.remoteName
+      ? ` Not signed in on ${placement.label} yet (sign-ins stay on each machine): run /login in Claude Code after the reload.`
+      : ' First time here: run /login in Claude Code after the reload.')
+    : '';
   const mode = vscode.workspace.getConfiguration('claudeProfiles').get('afterSwitch');
   if (mode === 'reload') {
     await vscode.commands.executeCommand('workbench.action.reloadWindow');
@@ -203,7 +232,9 @@ async function switchTo(profile) {
 }
 
 async function newProfile() {
-  const existing = listProfiles().map((p) => p.name.toLowerCase());
+  if (placement.stranded) return explainStranded();
+  const info = rootInfo();
+  const existing = listProfiles(info).map((p) => p.name.toLowerCase());
   const name = await vscode.window.showInputBox({
     title: 'New Claude profile',
     prompt: 'Profile name (letters, digits, "-" or "_")',
@@ -220,36 +251,58 @@ async function newProfile() {
     { title: `Color for "${name}"`, placeHolder: 'Used for the status bar and the Desktop icon' });
   if (!color) return;
 
-  const cfg = readConfig();
+  const h = H();
+  const p = lib.pathFor(h);
+  const cfg = lib.readConfig(h, info.root);
   cfg.profiles.push({ name, color: color.hex });
-  writeConfig(cfg);
-  const dir = path.join(profilesRoot(), name);
-  fs.mkdirSync(path.join(dir, 'code'), { recursive: true });
-  fs.mkdirSync(path.join(dir, 'desktop'), { recursive: true });
+  lib.writeConfig(h, info.root, cfg);
+  h.fs.mkdirSync(p.join(info.root, name, 'code'), { recursive: true });
+  // The Claude Desktop launcher only exists on Windows.
+  if (h.platform === 'win32' || info.sharedWithWindows) h.fs.mkdirSync(p.join(info.root, name, 'desktop'), { recursive: true });
 
   const answer = await vscode.window.showInformationMessage(`Profile "${name}" created. Switch to it now?`, 'Switch');
-  if (answer) await switchTo(listProfiles().find((p) => p.name === name));
+  if (answer) await switchTo(listProfiles().find((x) => x.name === name));
 }
 
 function openFolder() {
-  const root = profilesRoot();
-  fs.mkdirSync(root, { recursive: true });
+  const { root } = rootInfo();
+  H().fs.mkdirSync(root, { recursive: true });
+  if (placement.remoteName) {
+    // openExternal would look for the remote path on this computer: offer the remote ways instead.
+    return vscode.window.showInformationMessage(`Profiles folder on ${placement.label}: ${root}`, 'Copy path', 'Open in new window')
+      .then((answer) => {
+        if (answer === 'Copy path') return vscode.env.clipboard.writeText(root);
+        if (answer === 'Open in new window') return vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(root), { forceNewWindow: true });
+      });
+  }
   return vscode.env.openExternal(vscode.Uri.file(root));
 }
 
-function watchConfig(context) {
+function watchConfig() {
   if (configWatcher) configWatcher.dispose();
-  const root = profilesRoot();
+  if (placement.stranded) return;
+  const { root } = rootInfo();
   configWatcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(root), 'profiles.json'));
   configWatcher.onDidChange(updateStatus);
   configWatcher.onDidCreate(updateStatus);
   configWatcher.onDidDelete(updateStatus);
-  context.subscriptions.push(configWatcher);
+  ctx.subscriptions.push(configWatcher);
 }
 
 // --------------------------------------------------------------------------- activation
 
-function activate(context) {
+function detectPlacement(context) {
+  const remoteName = vscode.env.remoteName;
+  // In a remote window, ExtensionKind.UI means we run on this computer while Claude Code runs remotely.
+  const stranded = Boolean(remoteName) && context.extension.extensionKind === vscode.ExtensionKind.UI;
+  const hostname = remoteName && !stranded ? os.hostname() : undefined;
+  return { remoteName, stranded, label: lib.machineLabel(remoteName, hostname) };
+}
+
+async function activate(context) {
+  ctx = context;
+  placement = detectPlacement(context);
+
   statusItem = vscode.window.createStatusBarItem('claudeProfiles.status', vscode.StatusBarAlignment.Right, 100);
   statusItem.name = 'Claude Profile';
   statusItem.command = 'claudeProfiles.switch';
@@ -260,14 +313,38 @@ function activate(context) {
     vscode.commands.registerCommand('claudeProfiles.newProfile', newProfile),
     vscode.commands.registerCommand('claudeProfiles.openFolder', openFolder),
     vscode.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration('claudeProfiles.root')) watchConfig(context);
-      if (e.affectsConfiguration(CLAUDE_ENV_SETTING) || e.affectsConfiguration('claudeProfiles')) updateStatus();
+      if (placement.stranded) return;
+      if (e.affectsConfiguration('claudeProfiles.root') || e.affectsConfiguration('claudeProfiles.wsl')) watchConfig();
+      if (e.affectsConfiguration(CLAUDE_ENV_SETTING) || e.affectsConfiguration('claudeProfiles')) {
+        syncTerminalEnv();
+        updateStatus();
+      }
     }),
     vscode.window.onDidChangeWindowState((s) => { if (s.focused) updateStatus(); })
   );
 
-  watchConfig(context);
+  if (!placement.stranded) {
+    try { await migrateLegacyTerminalEnv(); } catch (err) { console.warn('[claude-profiles] terminal settings migration failed:', err); }
+    syncTerminalEnv();
+  }
+  watchConfig();
   updateStatus();
+  // Not awaited: activation must not wait for the user to close the notification.
+  warnRemoteLogin().catch((err) => console.warn('[claude-profiles] remote login warning failed:', err));
+
+  // Used by the integration tests.
+  return {
+    placement: () => placement,
+    rootInfo,
+    listProfiles,
+    currentProfile,
+    switchTo,
+    status: () => ({ text: statusItem.text, tooltip: statusItem.tooltip && statusItem.tooltip.value }),
+    terminalValue: () => {
+      const entry = context.environmentVariableCollection.get(ENV_NAME);
+      return entry ? entry.value : undefined;
+    }
+  };
 }
 
 function deactivate() {}

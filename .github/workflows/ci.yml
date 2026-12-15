@@ -21,7 +21,9 @@ jobs:
         with:
           node-version: 20
       - name: Syntax check
-        run: node --check extension.js
+        run: node --check extension.js && node --check lib.js
+      - name: Unit tests
+        run: npm test
       - name: Package
         run: |
           mkdir -p dist
